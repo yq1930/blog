@@ -126,9 +126,9 @@
           <p>每篇文章都从一个真实问题出发：先讲现象和原理，再给出踩坑记录、排查思路和检查清单。</p>
         </div>
         <div class="recent-list">
-          <a href="/ai/dim-agent-runtime">
+          <a href="/ai/lacus-agent-runtime">
             <span>源码分析</span>
-            <strong>Dim 怎样管理 Agent 的会话分支、工具执行和恢复？</strong>
+            <strong>Lacus 怎样管理 Agent 的会话分支、工具执行和恢复？</strong>
             <i aria-hidden="true">↗</i>
           </a>
           <a href="/practice/php-critical-vulnerability-response">
