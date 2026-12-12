@@ -1,13 +1,13 @@
 ---
-title: Dim 源码分析与 Agent 运行时设计
-description: 沿着 Dim 的 Rust 实现理解 Timeline、事件发布、工具执行、会话分支、上下文恢复和跨语言插件，说明一个可扩展编码 Agent 怎样管理状态、生命周期与执行权限。
+title: Lacus 源码分析与 Agent 运行时设计
+description: 沿着 Lacus 的 Rust 实现理解 Timeline、事件发布、工具执行、会话分支、上下文恢复和跨语言插件，说明一个可扩展编码 Agent 怎样管理状态、生命周期与执行权限。
 ---
 
-# Dim 源码分析与 Agent 运行时设计
+# Lacus 源码分析与 Agent 运行时设计
 
-**Dim 把 Agent 的运行组织成有顺序的事件，再由各个能力组件维护自己的状态和在途工作。** 这种设计让工具调用、取消、重载和恢复都有明确的归属，值得借鉴的是这些边界怎样配合。
+**Lacus 把 Agent 的运行组织成有顺序的事件，再由各个能力组件维护自己的状态和在途工作。** 这种设计让工具调用、取消、重载和恢复都有明确的归属，值得借鉴的是这些边界怎样配合。
 
-Dim 是一个开源编码 Agent，本文以 2026-11-05 本地仓库对应的[公开源码快照 `6407067`](https://github.com/yq1930/dim/tree/6407067f0881d83e539f2a0232ef5ada649af609)为依据，项目上游为 [arcships/dim](https://github.com/arcships/dim)。该快照的 Rust workspace 版本是 `0.1.0-alpha.18`，分析范围是已提交的 Rust 核心、App Server、CLI/Web 链路与插件机制。本地尚未跟踪的 macOS 桌面封装不作为上游已发布能力。
+Lacus 是一个开源编码 Agent，派生自 [arcships 的开源项目](https://github.com/arcships)。本文分析基于 2026-11-05 的上游源码快照（提交 `6407067`），文中源码位置按改名为 Lacus 后的[当前仓库提交 `c79972c`](https://github.com/yq1930/lacus/tree/c79972c6761e037441c4d22b6c30ad721fb5bbb7)给出。该快照的 Rust workspace 版本是 `0.1.0-alpha.18`，分析范围是已提交的 Rust 核心、App Server、CLI/Web 链路与插件机制。本地尚未跟踪的 macOS 桌面封装不作为上游已发布能力。
 
 ## 1 先把客户端和运行引擎分开
 
@@ -17,14 +17,14 @@ Dim 是一个开源编码 Agent，本文以 2026-11-05 本地仓库对应的[公
 
 | 模块 | 负责什么 |
 | --- | --- |
-| `dim-agent-types` | 可序列化的事件、消息、调用结果和身份结构 |
-| `dim-agent-runtime` | Agent、Session、分支、Timeline、分发与关闭协调 |
-| `dim-agent-capabilities` | 模型步骤、工具执行、权限、提示内容等具体能力 |
-| `dim-app-server` | 持久化、会话托管、本地 RPC、连接与产品配置 |
-| `dim-client` 与 `dim-cli` | 客户端通信和终端交互 |
-| `dim-agent-aimux` | 模型协议适配，将不同提供方接入统一的宿主接口 |
+| `lacus-agent-types` | 可序列化的事件、消息、调用结果和身份结构 |
+| `lacus-agent-runtime` | Agent、Session、分支、Timeline、分发与关闭协调 |
+| `lacus-agent-capabilities` | 模型步骤、工具执行、权限、提示内容等具体能力 |
+| `lacus-app-server` | 持久化、会话托管、本地 RPC、连接与产品配置 |
+| `lacus-client` 与 `lacus-cli` | 客户端通信和终端交互 |
+| `lacus-agent-aimux` | 模型协议适配，将不同提供方接入统一的宿主接口 |
 
-SQLite 是 App Server 的一种持久化实现，运行时通过存储接口工作。单独嵌入核心库，并不要求同时带上终端界面、Web、SQLite 和账户登录组件。[模块边界](https://github.com/yq1930/dim/blob/6407067f0881d83e539f2a0232ef5ada649af609/docs/architecture/README.md)
+SQLite 是 App Server 的一种持久化实现，运行时通过存储接口工作。单独嵌入核心库，并不要求同时带上终端界面、Web、SQLite 和账户登录组件。[模块边界](https://github.com/yq1930/lacus/blob/c79972c6761e037441c4d22b6c30ad721fb5bbb7/docs/architecture/README.md)
 
 这里还要区分 ACP 和 MCP：ACP 用来对接 Agent 客户端，MCP 用来接入工具服务。它们连接的是不同方向，不能把“支持 MCP 工具”理解为“已经提供完整的客户端协议”。
 
@@ -45,7 +45,7 @@ SQLite 是 App Server 的一种持久化实现，运行时通过存储接口工�
 3. 存储层接受批次，完成保存后调用发布回调。
 4. Timeline 推进已发布位置，Dispatcher 才能向订阅者交付这些事件。
 
-因此，`append` 返回事件对象，不等于所有订阅者已经处理完，也不能仅凭它就推断持久化回调已完成。[Timeline 实现](https://github.com/yq1930/dim/blob/6407067f0881d83e539f2a0232ef5ada649af609/crates/dim-agent-runtime/src/core/timeline.rs)
+因此，`append` 返回事件对象，不等于所有订阅者已经处理完，也不能仅凭它就推断持久化回调已完成。[Timeline 实现](https://github.com/yq1930/lacus/blob/c79972c6761e037441c4d22b6c30ad721fb5bbb7/crates/lacus-agent-runtime/src/core/timeline.rs)
 
 源码中的命名尤其值得留意：`committed()` 返回最后分配的序号，包含尚未发布的事件；`sequence()` 返回持久化后已发布的位置；Dispatcher 还维护已经分发到哪里。阅读此类系统时，要跟踪具体契约，不能仅凭 `committed` 这个名字判断完成程度。
 
@@ -55,11 +55,11 @@ SQLite 是 App Server 的一种持久化实现，运行时通过存储接口工�
 
 Dispatcher 负责按顺序交付事实。模型请求和工具执行可能耗时很长，如果订阅处理器一直等它们完成，后面的取消事件也会被堵住。
 
-Dim 的能力组件在收到事件后登记自己的异步任务，随后返回；任务完成后，再把结果写回 Timeline。顺序由事实记录维护，外部 I/O 的生命周期由发起它的组件维护。
+Lacus 的能力组件在收到事件后登记自己的异步任务，随后返回；任务完成后，再把结果写回 Timeline。顺序由事实记录维护，外部 I/O 的生命周期由发起它的组件维护。
 
-例如工具执行器消费中断时会记录中断状态，并取消正在执行的工作。若某个旧请求在中断后才到达，它还会检查这个请求所属的工作是否已被中断，给出未执行的结果，避免仅靠生产方的早期检查漏掉迟到请求。[工具执行器](https://github.com/yq1930/dim/blob/6407067f0881d83e539f2a0232ef5ada649af609/crates/dim-agent-capabilities/src/tool_executor.rs)
+例如工具执行器消费中断时会记录中断状态，并取消正在执行的工作。若某个旧请求在中断后才到达，它还会检查这个请求所属的工作是否已被中断，给出未执行的结果，避免仅靠生产方的早期检查漏掉迟到请求。[工具执行器](https://github.com/yq1930/lacus/blob/c79972c6761e037441c4d22b6c30ad721fb5bbb7/crates/lacus-agent-capabilities/src/tool_executor.rs)
 
-另一处关键实现是 `Dispatcher::consume`：重建状态期间先暂存新到的事实；重建返回已经覆盖的序号后，再交付这个位置之后的事件。这样恢复和实时消费之间才有明确的交接点。[分发与重建](https://github.com/yq1930/dim/blob/6407067f0881d83e539f2a0232ef5ada649af609/crates/dim-agent-runtime/src/core/dispatcher.rs)
+另一处关键实现是 `Dispatcher::consume`：重建状态期间先暂存新到的事实；重建返回已经覆盖的序号后，再交付这个位置之后的事件。这样恢复和实时消费之间才有明确的交接点。[分发与重建](https://github.com/yq1930/lacus/blob/c79972c6761e037441c4d22b6c30ad721fb5bbb7/crates/lacus-agent-runtime/src/core/dispatcher.rs)
 
 对自己的项目，可以先问一个具体问题：某个耗时请求尚未返回时，取消信号能否被处理，以及谁负责等待它真正结束。
 
@@ -67,7 +67,7 @@ Dim 的能力组件在收到事件后登记自己的异步任务，随后返回�
 
 模型返回工具调用，只是产生了执行意图。它与业务动作之间还有几层程序契约。
 
-`Loop` 收集本次模型输出中的工具请求，在模型输出正常结束后形成工具调用批次；`ToolExecutor` 再找到当前请求绑定的工具处理器，经执行准入后调用它。每个结果关联请求和调用标识，随后驱动下一步模型处理。[循环状态机](https://github.com/yq1930/dim/blob/6407067f0881d83e539f2a0232ef5ada649af609/crates/dim-agent-capabilities/src/agent_loop.rs)
+`Loop` 收集本次模型输出中的工具请求，在模型输出正常结束后形成工具调用批次；`ToolExecutor` 再找到当前请求绑定的工具处理器，经执行准入后调用它。每个结果关联请求和调用标识，随后驱动下一步模型处理。[循环状态机](https://github.com/yq1930/lacus/blob/c79972c6761e037441c4d22b6c30ad721fb5bbb7/crates/lacus-agent-capabilities/src/agent_loop.rs)
 
 工具绑定也有实际意义：工具可能在模型生成期间被替换或重载，不能简单地“按现在的同名工具执行过去的请求”。执行器会按请求标识查找绑定，找不到则返回明确错误。
 
@@ -81,7 +81,7 @@ Dim 的能力组件在收到事件后登记自己的异步任务，随后返回�
 
 ## 5 Timeline 分支让同一会话沿多条线工作
 
-Dim 的 branch 是同一个 Session 内的一条行为线。子分支从父分支的某个切点继承历史，切点之后分别积累事件、组装上下文和进行压缩。
+Lacus 的 branch 是同一个 Session 内的一条行为线。子分支从父分支的某个切点继承历史，切点之后分别积累事件、组装上下文和进行压缩。
 
 假设主线调查一个故障，可以在同一段已有事实基础上开一条线阅读测试，主线继续追实现。子线需要了解父线的新进展时，通过显式读取或消息获取，不是自动共享一份持续变化的提示词。
 
@@ -93,13 +93,13 @@ Dim 的 branch 是同一个 Session 内的一条行为线。子分支从父分�
 | Collaboration member | 具有独立配置与任务的另一个 Agent，运行在自己的 Session |
 | Fork | 从主线的合法历史位置复制出独立 Session，之后分别继续 |
 
-架构支持多层分支，但模型使用的 `branch` 工具限制更窄：从 `main` 创建工具分支，工具创建的子线不继续开孙线。不能因为底层树结构支持嵌套，就推断模型工具拥有同样的操作范围。[分支设计](https://github.com/yq1930/dim/blob/6407067f0881d83e539f2a0232ef5ada649af609/docs/design/timeline-branches.md)
+架构支持多层分支，但模型使用的 `branch` 工具限制更窄：从 `main` 创建工具分支，工具创建的子线不继续开孙线。不能因为底层树结构支持嵌套，就推断模型工具拥有同样的操作范围。[分支设计](https://github.com/yq1930/lacus/blob/c79972c6761e037441c4d22b6c30ad721fb5bbb7/docs/design/timeline-branches.md)
 
 ### 会话分支并不是文件隔离
 
 各条线共享 Session 的工作区。分出一条思考线，不会自动得到独立的 Git worktree。
 
-文件工具为各条线保留读取绑定，编辑时核对文件是否在读取后发生变化。出现 `file_modified_since_read` 应重新读取并协调，不应直接强行覆盖。进程内的写协调也不能被理解为能锁住所有外部程序。[文件编辑检查](https://github.com/yq1930/dim/blob/6407067f0881d83e539f2a0232ef5ada649af609/crates/dim-agent-capabilities/src/workspace_tools/files/edit.rs)、[写入边界](https://github.com/yq1930/dim/blob/6407067f0881d83e539f2a0232ef5ada649af609/crates/dim-agent-capabilities/src/workspace_tools/files/write.rs)
+文件工具为各条线保留读取绑定，编辑时核对文件是否在读取后发生变化。出现 `file_modified_since_read` 应重新读取并协调，不应直接强行覆盖。进程内的写协调也不能被理解为能锁住所有外部程序。[文件编辑检查](https://github.com/yq1930/lacus/blob/c79972c6761e037441c4d22b6c30ad721fb5bbb7/crates/lacus-agent-capabilities/src/workspace_tools/files/edit.rs)、[写入边界](https://github.com/yq1930/lacus/blob/c79972c6761e037441c4d22b6c30ad721fb5bbb7/crates/lacus-agent-capabilities/src/workspace_tools/files/write.rs)
 
 因此，拆分并行任务时仍要明确负责的文件和区域。增加分支可能提高并行度，也会增加模型调用和协调成本。
 
@@ -115,7 +115,7 @@ Timeline 中有大量调度、生命周期和执行事实，模型不需要看�
 
 为了避免每次都从头解释历史，运行时可以使用恢复快照。它需要匹配解释器、历史锚点和分支祖先范围；不兼容或损坏的候选快照可以跳过，继续寻找可用位置或从历史重建。
 
-压缩事实和恢复快照承担不同职责。前者已经改变了模型历史的解释方式，后者是读取加速；不能为了清理缓存而随意删除前者。[上下文解释与快照](https://github.com/yq1930/dim/blob/6407067f0881d83e539f2a0232ef5ada649af609/crates/dim-agent-capabilities/src/history.rs)
+压缩事实和恢复快照承担不同职责。前者已经改变了模型历史的解释方式，后者是读取加速；不能为了清理缓存而随意删除前者。[上下文解释与快照](https://github.com/yq1930/lacus/blob/c79972c6761e037441c4d22b6c30ad721fb5bbb7/crates/lacus-agent-capabilities/src/history.rs)
 
 这个区分适用于长任务产品：先确定哪些记录是业务依据，再决定哪些缓存可以丢弃和重新计算。
 
@@ -123,17 +123,17 @@ Timeline 中有大量调度、生命周期和执行事实，模型不需要看�
 
 重新读到一个旧工具调用，并不意味着应该再次执行它。写文件、启动进程或调用外部服务可能已经发生，重复执行会产生新的副作用。
 
-工具执行器重建状态时，会找出没有对应结果的历史调用批次，并补上重载处理的终态，而不是直接再次调用处理器。正常重载也会取消并等待旧一代持有的任务结束，再完成交接。[工具重建路径](https://github.com/yq1930/dim/blob/6407067f0881d83e539f2a0232ef5ada649af609/crates/dim-agent-capabilities/src/tool_executor.rs)
+工具执行器重建状态时，会找出没有对应结果的历史调用批次，并补上重载处理的终态，而不是直接再次调用处理器。正常重载也会取消并等待旧一代持有的任务结束，再完成交接。[工具重建路径](https://github.com/yq1930/lacus/blob/c79972c6761e037441c4d22b6c30ad721fb5bbb7/crates/lacus-agent-capabilities/src/tool_executor.rs)
 
 这并不构成外部系统的“恰好执行一次”保证。进程可能在外部动作成功、结果尚未持久化时崩溃；本地缺少结果记录，不能证明外部从未发生变化。恢复后应按工具的业务性质查询或核对结果，写操作仍需要幂等和冲突处理。
 
-关闭过程也有独立所有者。运行时的 `CloseOnce` 只启动一次清理任务，调用方放弃等待并不会取消清理本身。这避免了“窗口关掉了，后台资源却无人负责”的情况。[关闭任务所有权](https://github.com/yq1930/dim/blob/6407067f0881d83e539f2a0232ef5ada649af609/crates/dim-agent-runtime/src/lifecycle.rs)
+关闭过程也有独立所有者。运行时的 `CloseOnce` 只启动一次清理任务，调用方放弃等待并不会取消清理本身。这避免了“窗口关掉了，后台资源却无人负责”的情况。[关闭任务所有权](https://github.com/yq1930/lacus/blob/c79972c6761e037441c4d22b6c30ad721fb5bbb7/crates/lacus-agent-runtime/src/lifecycle.rs)
 
 客户端断开、结束一次 turn、关闭分支和关闭整个 Session 也要分别处理。断开终端连接不应被误解为删除持久会话，结束一条分支也不应顺带取消其他分支的全部工作。
 
 ## 8 插件按状态归属放进不同作用域
 
-Dim 使用 rutis 管理插件、依赖和服务。组件放在哪一层，取决于它拥有的状态：
+Lacus 使用 rutis 管理插件、依赖和服务。组件放在哪一层，取决于它拥有的状态：
 
 | 作用域 | 适合拥有的内容 |
 | --- | --- |
@@ -143,7 +143,7 @@ Dim 使用 rutis 管理插件、依赖和服务。组件放在哪一层，取决
 
 同一个服务名称会在所属作用域中解析。例如两个分支都能依赖 `timeline`，拿到的应是各自分支的实例，而不是一个全局可变对象。
 
-跨语言调用沿用这套命名语义，参数和结果需要能够序列化。借用引用、内部句柄、锁内同步回调等接口不能直接变成跨进程调用；这些服务或方法会保留为 Rust-only。生成的服务目录明确区分了哪些接口可以跨语言。[rutis 使用约定](https://github.com/yq1930/dim/blob/6407067f0881d83e539f2a0232ef5ada649af609/docs/design/rutis-usage.md)、[实际组装生成的服务目录](https://github.com/yq1930/dim/blob/6407067f0881d83e539f2a0232ef5ada649af609/docs/architecture/rust-agent/generated/catalog.md)
+跨语言调用沿用这套命名语义，参数和结果需要能够序列化。借用引用、内部句柄、锁内同步回调等接口不能直接变成跨进程调用；这些服务或方法会保留为 Rust-only。生成的服务目录明确区分了哪些接口可以跨语言。[rutis 使用约定](https://github.com/yq1930/lacus/blob/c79972c6761e037441c4d22b6c30ad721fb5bbb7/docs/design/rutis-usage.md)、[实际组装生成的服务目录](https://github.com/yq1930/lacus/blob/c79972c6761e037441c4d22b6c30ad721fb5bbb7/docs/architecture/rust-agent/generated/catalog.md)
 
 插件生命周期也不只是调用一个初始化函数。组装时注册资源与清理，Session 或分支发布就绪后才开始相关后台工作；关闭时先结束自己发起的工作，再移除服务。可重建的业务状态和一代运行中持有的 I/O 资源，需要分别管理。
 
@@ -151,7 +151,7 @@ Dim 使用 rutis 管理插件、依赖和服务。组件放在哪一层，取决
 
 模型决定调用工具时，需要经过 Permission、Approval 等执行准入。配置启用的插件、Hook 或 MCP 服务，则可能在模型提出工具调用之前就运行代码。
 
-以 MCP 为例，项目条目的启用状态由用户本地配置控制，项目文件中的启用字段不能自行授予该权限。启用之后，还要理解该配置及其引用代码的信任范围。[MCP 配置与启用实现](https://github.com/yq1930/dim/blob/6407067f0881d83e539f2a0232ef5ada649af609/crates/dim-app-server/src/mcp.rs)
+以 MCP 为例，项目条目的启用状态由用户本地配置控制，项目文件中的启用字段不能自行授予该权限。启用之后，还要理解该配置及其引用代码的信任范围。[MCP 配置与启用实现](https://github.com/yq1930/lacus/blob/c79972c6761e037441c4d22b6c30ad721fb5bbb7/crates/lacus-app-server/src/mcp.rs)
 
 依赖声明描述组件需要哪些服务，不是操作系统沙箱。使用 Rust、把插件放到另一种语言运行时、或者开启模型工具的只读权限，都不能自动证明整个宿主没有写文件或联网能力。进程隔离和资源访问限制必须在执行边界上核对。
 
@@ -166,7 +166,7 @@ Dim 使用 rutis 管理插件、依赖和服务。组件放在哪一层，取决
 3. **所有权**：模型请求、工具进程和取消任务由谁创建，谁负责等它们结束。
 4. **恢复**：哪些状态可以重建，哪些外部结果必须查询，哪些动作绝不能盲目重试。
 
-源码中的批次、生命周期和上下文测试提供了相应的检查入口。例如登记失败不能发布半个事件批次，关闭子分支必须等待其工作结束，恢复与实时事件交接不能漏掉或重复消费事实。这些是应验证的行为，不能用“项目能编译”代替。[Timeline 批次用例](https://github.com/yq1930/dim/blob/6407067f0881d83e539f2a0232ef5ada649af609/tests/integration/tests/timeline_batch.rs)、[Session 生命周期用例](https://github.com/yq1930/dim/blob/6407067f0881d83e539f2a0232ef5ada649af609/tests/integration/tests/session_lifecycle.rs)
+源码中的批次、生命周期和上下文测试提供了相应的检查入口。例如登记失败不能发布半个事件批次，关闭子分支必须等待其工作结束，恢复与实时事件交接不能漏掉或重复消费事实。这些是应验证的行为，不能用“项目能编译”代替。[Timeline 批次用例](https://github.com/yq1930/lacus/blob/c79972c6761e037441c4d22b6c30ad721fb5bbb7/tests/integration/tests/timeline_batch.rs)、[Session 生命周期用例](https://github.com/yq1930/lacus/blob/c79972c6761e037441c4d22b6c30ad721fb5bbb7/tests/integration/tests/session_lifecycle.rs)
 
 如果任务始终只有固定输入、一次生成和人工确认，可以先沿用小型工作流。需要同时支持多客户端、并行行为线、插件热重载和长任务恢复时，再逐步引入事件序号、作用域服务与生命周期管理，保持每个机制都有明确解决的问题。
 
