@@ -8,12 +8,16 @@ export default defineConfig({
   appearance: false,
   lastUpdated: true,
   head: [
-    ['meta', { name: 'theme-color', content: '#123642' }],
-    ['link', { rel: 'icon', href: '/icon/avatar-20261023.png' }]
+    ['meta', { name: 'theme-color', content: '#ffffff' }],
+    ['link', { rel: 'icon', type: 'image/png', href: '/icon/yetangmanshui-horizontal.png' }],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/icon/ye.svg' }]
   ],
   themeConfig: {
-    logo: '/icon/avatar-20261023.png',
-    siteTitle: '野塘漫水',
+    logo: { src: '/icon/yetangmanshui-horizontal.png', alt: '野塘漫水' },
+    siteTitle: false,
+    sidebarMenuLabel: '文章目录',
+    returnToTopLabel: '返回顶部',
+    skipToContentLabel: '跳到正文',
     outline: {
       level: [2, 3],
       label: '本页索引'
@@ -26,12 +30,22 @@ export default defineConfig({
       next: '下一篇'
     },
     nav: [
-      { text: '笔记首页', link: '/' },
-      { text: '真实工程实践', link: '/practice/' },
-      { text: '前端', link: '/web/JavaScript/ES6' },
-      { text: '后端', link: '/backend/overview' },
-      { text: '工程化', link: '/engineering/toolchain' },
-      { text: 'AI', link: '/ai/' }
+      { text: '首页', link: '/' },
+      { text: '工程实践', link: '/practice/', activeMatch: '^/practice/' },
+      {
+        text: '前端',
+        activeMatch: '^/web/',
+        items: [
+          { text: 'JavaScript', link: '/web/JavaScript/ES6' },
+          { text: 'CSS', link: '/web/css/layout' },
+          { text: 'Vue', link: '/web/vue/component-design' },
+          { text: '体验与工程', link: '/web/frontend/performance' },
+          { text: 'jQuery', link: '/web/jQuery/jQuery' }
+        ]
+      },
+      { text: '后端', link: '/backend/overview', activeMatch: '^/backend/' },
+      { text: '工程化', link: '/engineering/toolchain', activeMatch: '^/engineering/' },
+      { text: 'AI', link: '/ai/', activeMatch: '^/ai/' }
     ],
     sidebar: {
       '/practice/': [
@@ -275,7 +289,7 @@ export default defineConfig({
       ]
     },
     footer: {
-      message: '为复用而记录，为理解而整理。',
+      message: '野塘漫水 · 技术手记',
       copyright: 'MIT Licensed · Copyright © 2019–present qun ye'
     },
     search: {
@@ -286,8 +300,9 @@ export default defineConfig({
           modal: {
             noResultsText: '没有找到相关内容',
             resetButtonTitle: '清除搜索',
-            footerSelectText: '选择',
-            footerNavigateText: '切换'
+            backButtonTitle: '关闭搜索',
+            displayDetails: '显示详细内容',
+            footer: { selectText: '选择', navigateText: '切换', closeText: '关闭' }
           }
         }
       }

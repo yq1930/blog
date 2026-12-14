@@ -1,168 +1,146 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { useRouter } from 'vitepress'
+import { data } from './posts.data'
+
+const { posts, categories } = data
+const router = useRouter()
+const pageSize = 8
+const category = ref('')
+const page = ref(1)
+const filtered = computed(() => category.value
+  ? posts.filter(post => post.category === category.value)
+  : posts)
+const pageCount = computed(() => Math.ceil(filtered.value.length / pageSize))
+const visible = computed(() => filtered.value.slice((page.value - 1) * pageSize, page.value * pageSize))
+
+// 返回首页时恢复原来的筛选和页码，让浏览器能回到刚才阅读的位置。
+onMounted(() => {
+  const params = new URLSearchParams(location.search)
+  const key = params.get('category')
+  if (key && Object.hasOwn(categories, key)) category.value = key
+  const current = Number(params.get('page'))
+  if (Number.isInteger(current) && current > 0 && current <= pageCount.value) page.value = current
+})
+
+function select(key: string, current = 1) {
+  category.value = key
+  page.value = current
+  const url = new URL(location.href)
+  if (key) url.searchParams.set('category', key)
+  else url.searchParams.delete('category')
+  if (current > 1) url.searchParams.set('page', String(current))
+  else url.searchParams.delete('page')
+  history.replaceState(history.state, '', url)
+}
+
+async function changePage(current: number) {
+  select(category.value, current)
+  await nextTick()
+  const library = document.getElementById('library')
+  library?.focus({ preventScroll: true })
+  library?.scrollIntoView()
+}
+
+function randomPost() {
+  router.go(posts[Math.floor(Math.random() * posts.length)].url)
+}
+
+const route = [
+  ['理解运行环境', 'JavaScript、浏览器与 CSS', '/web/JavaScript/ES6'],
+  ['构建前端应用', '组件、路由、状态与性能', '/web/vue/component-design'],
+  ['连接后端服务', '接口、认证、数据与缓存', '/backend/overview'],
+  ['交付与维护', '协作、测试、发布与观测', '/engineering/git-workflow'],
+  ['回到真实工程', '多端协作与旧系统改造', '/practice/']
+]
+
+const picks = [
+  ['Lacus 如何管理 Agent 的会话与恢复？', '/ai/lacus-agent-runtime'],
+  ['PHP 出现严重漏洞，旧项目怎么升级？', '/practice/php-critical-vulnerability-response'],
+  ['编辑器如何可靠地保存草稿？', '/practice/notes-architecture'],
+  ['一次需求到底要改哪里？', '/practice/full-stack-system-map'],
+  ['数据已写入，外部调用失败怎么办？', '/practice/transactional-business-workflow'],
+  ['如何逐步改造旧系统？', '/practice/legacy-modernization-roadmap']
+]
+</script>
+
 <template>
-  <div class="field-home">
-    <header class="field-nav">
-      <a class="field-brand" href="/" aria-label="返回野塘漫水首页">
-        <img src="/icon/avatar-20261023.png" alt="" width="36" height="36" />
-        <span>野塘漫水</span>
-      </a>
-      <nav aria-label="主导航">
-        <a href="#library">文章索引</a>
-        <a href="/practice/">实践</a>
-        <a href="/web/JavaScript/ES6">前端</a>
-        <a href="/backend/overview">后端</a>
-        <a href="/ai/">AI</a>
-      </nav>
-    </header>
-
-    <main>
-      <section class="field-hero" aria-labelledby="home-title">
-        <div class="field-hero__copy">
-          <p class="field-kicker">YETANG TECH NOTES <span>持续整理中</span></p>
-          <h1 id="home-title">从浏览器到服务端，<br />把现场经验整理成可复用的手记。</h1>
-          <p class="field-lede">这里不是按技术名词堆砌的收藏夹，而是围绕开发现场整理的工作手记：从多端系统的边界出发，再找到眼下问题可以落地的解法。</p>
-          <div class="field-actions">
-            <a class="field-button field-button--primary" href="/practice/">阅读真实工程实践 <span aria-hidden="true">→</span></a>
-            <a class="field-button field-button--quiet" href="#library">按分类阅读</a>
-          </div>
+  <main class="journal">
+    <section class="cover" aria-labelledby="cover-title">
+      <div>
+        <h1 id="cover-title">技术手记</h1>
+        <p>从浏览器到服务端，<span>记录开发中的问题与解法。</span></p>
+        <div class="actions">
+          <a href="#library" target="_self">
+            浏览文章
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v15m-6-6 6 6 6-6"/></svg>
+          </a>
+          <button v-if="posts.length" type="button" @click="randomPost">
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M2 5h2c4 0 6 10 10 10h4m-3-3 3 3-3 3M2 15h2c1.4 0 2.6-1.3 3.8-3M12 8c1-1.6 2-3 3-3h3m-3-3 3 3-3 3"/>
+            </svg>
+            随机一篇
+          </button>
         </div>
+      </div>
+      <img src="/pond.webp" width="1983" height="793" alt="" fetchpriority="high" />
+    </section>
 
-        <aside class="route-card" aria-label="推荐学习路线">
-          <div class="route-card__head">
-            <span>推荐学习路线</span>
-            <strong>05</strong>
+    <div class="reading">
+      <section id="library" aria-labelledby="library-title" tabindex="-1">
+        <header class="section-head">
+          <h2 id="library-title">文章索引<sup aria-live="polite">{{ filtered.length }}</sup></h2>
+          <select aria-label="筛选文章" :value="category" @change="select(($event.target as HTMLSelectElement).value)">
+            <option value="">全部分类</option>
+            <option v-for="(label, key) in categories" :key="key" :value="key">{{ label }}</option>
+          </select>
+          <div class="filters" role="group" aria-label="筛选文章">
+            <button type="button" :aria-pressed="!category" @click="select('')">全部</button>
+            <button v-for="(label, key) in categories" :key="key" type="button"
+              :aria-pressed="category === key" @click="select(key)">{{ label }}</button>
           </div>
-          <ol>
-            <li>
-              <span>01</span>
-              <a href="/web/JavaScript/ES6"><b>理解运行环境</b><small>语言、浏览器与样式基础</small></a>
-            </li>
-            <li>
-              <span>02</span>
-              <a href="/web/vue/component-design"><b>构建前端应用</b><small>组件、路由、数据与性能</small></a>
-            </li>
-            <li>
-              <span>03</span>
-              <a href="/backend/overview"><b>连接后端服务</b><small>接口、认证、数据与缓存</small></a>
-            </li>
-            <li>
-              <span>04</span>
-              <a href="/engineering/git-workflow"><b>稳定交付与维护</b><small>协作、测试、发布与观测</small></a>
-            </li>
-            <li>
-              <span>05</span>
-              <a href="/practice/"><b>回到真实工程</b><small>跨端边界、可靠性与渐进演进</small></a>
+        </header>
+        <p v-if="!visible.length" class="empty">这个分类还没有文章。<button type="button" @click="select('')">查看全部</button></p>
+        <article v-for="post in visible" :key="post.url" class="entry">
+          <a :href="post.url">
+            <div class="meta">
+              <span>{{ categories[post.category] }}</span>
+              <time v-if="post.date" :datetime="post.date">{{ post.date.replaceAll('-', '.') }}</time>
+            </div>
+            <h3>{{ post.title }}</h3>
+            <p>{{ post.description }}</p>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 16 4M5 4h11v11"/></svg>
+          </a>
+        </article>
+        <nav v-if="pageCount > 1" class="pagination" aria-label="文章翻页">
+          <button type="button" :disabled="page === 1" @click="changePage(page - 1)">← 上一页</button>
+          <span aria-live="polite">{{ page }} / {{ pageCount }}</span>
+          <button type="button" :disabled="page === pageCount" @click="changePage(page + 1)">下一页 →</button>
+        </nav>
+      </section>
+
+      <aside>
+        <section aria-labelledby="route-title">
+          <header class="section-head"><h2 id="route-title">阅读路线</h2></header>
+          <ol class="route">
+            <li v-for="([title, detail, url], i) in route" :key="url">
+              <a :href="url">
+                <span aria-hidden="true">{{ String(i + 1).padStart(2, '0') }}</span>
+                <div><strong>{{ title }}</strong><small>{{ detail }}</small></div>
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14m-6-6 6 6-6 6"/></svg>
+              </a>
             </li>
           </ol>
-          <p class="route-card__note">按当前问题取用，不必按顺序完成。</p>
-        </aside>
-      </section>
-
-      <section id="library" class="field-library" aria-labelledby="library-title">
-        <div class="section-heading">
-          <p class="field-kicker">KNOWLEDGE SHELF</p>
-          <h2 id="library-title">沿着系统的边界阅读</h2>
-          <p>从用户看得见的页面，一直读到服务、数据与交付流程。每一类文章都说明它解决什么问题，以及与上下游如何衔接。</p>
-        </div>
-
-        <div class="shelf-grid">
-          <a class="shelf-card shelf-card--practice" href="/practice/">
-            <span class="shelf-card__mark">FIELD NOTES</span>
-            <span class="shelf-card__meta">22 篇 · 笔记应用与多端实践</span>
-            <h3>真实工程实践</h3>
-            <p>从笔记应用到多端业务系统与桌面扩展，整理编辑保存、布局时序、打印、SQL、宿主兼容与发布恢复的开发经验。</p>
-            <span class="shelf-card__link">进入实践系列 <i aria-hidden="true">→</i></span>
-            <span class="practice-route" aria-hidden="true">
-              <span class="practice-route__clients">
-                <i>PC</i>
-                <i>H5</i>
-                <i>MINI</i>
-              </span>
-              <b>→</b>
-              <strong>CORE</strong>
-            </span>
-          </a>
-          <a class="shelf-card shelf-card--js" href="/web/JavaScript/ES6">
-            <span class="shelf-card__mark">WEB</span>
-            <span class="shelf-card__meta">20 篇 · 语言与界面</span>
-            <h3>前端基础</h3>
-            <p>从 JavaScript、浏览器和 CSS 起步，建立对页面运行、状态变化和响应式布局的可靠直觉。</p>
-            <span class="shelf-card__link">阅读前端基础 <i aria-hidden="true">→</i></span>
-          </a>
-          <a class="shelf-card shelf-card--vue" href="/web/vue/component-design">
-            <span class="shelf-card__mark">APP</span>
-            <span class="shelf-card__meta">21 篇 · 组件与体验</span>
-            <h3>前端应用</h3>
-            <p>把组件边界、路由状态、请求层与加载体验组织成用户真正能完成任务的页面，并覆盖跨端环境的排查经验。</p>
-            <span class="shelf-card__link">阅读前端应用 <i aria-hidden="true">→</i></span>
-          </a>
-          <a class="shelf-card shelf-card--server" href="/backend/overview">
-            <span class="shelf-card__mark">API</span>
-            <span class="shelf-card__meta">11 篇 · 服务与接口</span>
-            <h3>后端与接口</h3>
-            <p>梳理请求如何穿过认证、业务服务和数据层，并让错误、权限与资源模型有一致语义。</p>
-            <span class="shelf-card__link">阅读后端笔记 <i aria-hidden="true">→</i></span>
-          </a>
-          <a class="shelf-card shelf-card--data" href="/engineering/toolchain">
-            <span class="shelf-card__mark">FLOW</span>
-            <span class="shelf-card__meta">10 篇 · 协作与交付</span>
-            <h3>数据与工程化</h3>
-            <p>从工程化地图、提交边界到测试、发布与可观测性，把“能运行”推进到“可长期维护”。</p>
-            <span class="shelf-card__link">阅读工程化笔记 <i aria-hidden="true">→</i></span>
-          </a>
-          <a class="shelf-card shelf-card--ai" href="/ai/">
-            <span class="shelf-card__mark">AI</span>
-            <span class="shelf-card__meta">16 篇 · 模型与应用</span>
-            <h3>AI 与 Agent</h3>
-            <p>从模型与工具调用走到本地知识助手、草稿可靠保存和周报工作流，理解检索依据、执行边界与规则降级。</p>
-            <span class="shelf-card__link">阅读 AI 笔记 <i aria-hidden="true">→</i></span>
-          </a>
-        </div>
-      </section>
-
-      <section class="field-recent" aria-labelledby="recent-title">
-        <div class="recent-intro">
-          <p class="field-kicker">START WITH A QUESTION</p>
-          <h2 id="recent-title">从一个真实问题开始</h2>
-          <p>每篇文章都从一个真实问题出发：先讲现象和原理，再给出踩坑记录、排查思路和检查清单。</p>
-        </div>
-        <div class="recent-list">
-          <a href="/ai/lacus-agent-runtime">
-            <span>源码分析</span>
-            <strong>Lacus 怎样管理 Agent 的会话分支、工具执行和恢复？</strong>
-            <i aria-hidden="true">↗</i>
-          </a>
-          <a href="/practice/php-critical-vulnerability-response">
-            <span>安全处置</span>
-            <strong>PHP 严重漏洞出现后，旧项目怎样排查、修补和升级？</strong>
-            <i aria-hidden="true">↗</i>
-          </a>
-          <a href="/practice/notes-architecture">
-            <span>笔记应用</span>
-            <strong>编辑器、草稿与服务端怎样配合，才能可靠保存？</strong>
-            <i aria-hidden="true">↗</i>
-          </a>
-          <a href="/practice/full-stack-system-map">
-            <span>系统全景</span>
-            <strong>一个需求会同时影响哪些端和哪些边界？</strong>
-            <i aria-hidden="true">↗</i>
-          </a>
-          <a href="/practice/transactional-business-workflow">
-            <span>一致性</span>
-            <strong>数据库成功、外部调用失败后怎样恢复？</strong>
-            <i aria-hidden="true">↗</i>
-          </a>
-          <a href="/practice/legacy-modernization-roadmap">
-            <span>系统演进</span>
-            <strong>不推倒重来，旧系统如何一步步变好？</strong>
-            <i aria-hidden="true">↗</i>
-          </a>
-        </div>
-      </section>
-    </main>
-
-    <footer class="field-footer">
-      <span>野塘漫水 · 技术手记</span>
-      <span>从问题出发，为复用而记录。</span>
-    </footer>
-  </div>
+        </section>
+        <section aria-labelledby="picks-title">
+          <header class="section-head"><h2 id="picks-title">精选问题</h2></header>
+          <ul class="picks">
+            <li v-for="[question, url] in picks" :key="url"><a :href="url">{{ question }}</a></li>
+          </ul>
+        </section>
+      </aside>
+    </div>
+  </main>
 </template>
+
+<style scoped src="./home.css"></style>
