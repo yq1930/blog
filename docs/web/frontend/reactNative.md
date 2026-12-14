@@ -1,21 +1,17 @@
 ---
 title: React Native iOS 环境排查
-description: React Native 的 iOS 启动是一条跨 Node、CocoaPods、Xcode、模拟器和 Metro 的流水线。按层找到第一个出错的环节，而不是一上来就删缓存重装，并整理几类最常见的报错和处理顺序。
+description: 从 Node 到 Metro，iOS 启动是一条五段的流水线。这篇讲怎么找到第一处真正报错，再按由轻到重清缓存。
 ---
 
 # React Native iOS 环境排查
 
-React Native 项目在 iOS 上跑不起来时，很多人的第一反应是：删 `node_modules`、删 Pods、删 DerivedData、全部重装。运气好能解决，运气不好一个下午就过去了，而且下次遇到还是不知道原因。
+iOS 上跑不起来，很多人的第一反应是删 `node_modules`、删 Pods、删 DerivedData，再全部重装。
 
-更高效的做法是：**先弄清楚启动要经过哪几个环节，找到第一个出错的环节，只处理那一层**。
+运气好问题没了。运气不好一个下午就过去了，下次再遇到还是不知道原因。
 
-::: tip 读完这篇你会
-- 画出 React Native iOS 应用从源码到模拟器的启动链路
-- 根据报错判断问题出在哪一层
-- 按“由轻到重”的顺序清理缓存，并留下可复用的排查记录
-:::
+换个做法：先弄清楚启动要经过哪几段，找到**第一个**出错的地方，只处理那一段。后面的报错多半是连锁反应。
 
-## 1. 原理：一条五个工位的流水线
+## 启动是一条五个工位的流水线
 
 ```text
 ① JS 依赖          npm / yarn / pnpm 按锁文件安装 node_modules
@@ -29,11 +25,11 @@ React Native 项目在 iOS 上跑不起来时，很多人的第一反应是：�
 ⑤ 加载 JS          App 连接 Metro 开发服务器，下载并执行 JS 代码
 ```
 
-就像工厂流水线，某个工位出了问题，后面所有工位都会跟着报错。排查时要找到**第一个**报错的工位，后面的错误往往只是连锁反应。
+哪个工位先出问题，后面都会跟着报错。所以先看谁先红，别从最后一个报错开始猜。
 
-## 2. 先收集事实
+同一句红色报错，也可能是不同工位留下的。比如「找不到原生模块」，可能是 Pod 没装，也可能是装好了但没重新编译。这就是要按层定位的原因。
 
-动手修之前，先记录这些信息：
+## 动手前，先记下版本和第一条错误
 
 ```sh
 node --version
@@ -42,39 +38,39 @@ pod --version
 xcrun simctl list devices available   # 当前可用的模拟器
 ```
 
-再对照项目 README 或团队约定的版本（Node、包管理器、Xcode、Ruby/CocoaPods）。版本不一致时，先切换版本，很多问题会直接消失。
+再对照项目 README 或团队约定的版本（Node、包管理器、Xcode、Ruby/CocoaPods）。版本不一致时先切版本，很多问题会直接消失。
 
-最重要的一条：**找到第一条真正的错误信息**。终端最后几行往往是“构建失败”这样的总结，真正的原因在更上面。在 Xcode 里，打开左侧的 Report navigator（报告导航），查看完整的构建日志。
+切换 Node 版本或换包管理器之后，依赖要按锁文件重装一遍。只切版本、不重装，问题会换个样子继续出现。
 
-## 3. 按层定位
+然后找**第一条真正的错误**。终端最后几行往往只是「构建失败」这种总结，原因在更上面。Xcode 里打开 Report navigator，看完整的构建日志。
+
+## 按层定位：谁先报错
 
 | 出错的环节 | 典型现象 | 先做什么 |
 | --- | --- | --- |
 | ① JS 依赖 | 找不到命令、`Cannot find module` | 用项目约定的包管理器，按锁文件重新安装 |
-| ② 原生依赖 | `pod install` 报错、找不到某个原生库 | 进入 `ios` 目录看 Pod 的完整错误 |
+| ② 原生依赖 | `pod install` 报错、找不到某个原生库 | 进 `ios` 目录看 Pod 的完整错误 |
 | ③ 原生编译 | 签名错误、`No such module`、架构错误 | 用 Xcode 打开 `.xcworkspace` 看完整日志 |
-| ④ 安装启动 | 没有可用的模拟器、启动后立即闪退 | 检查模拟器和 iOS 运行时是否已安装 |
-| ⑤ 加载 JS | 红屏、`Unable to load script`、找不到原生模块 | 检查 Metro 是否在运行、原生依赖是否已链接 |
+| ④ 安装启动 | 没有可用的模拟器、启动后闪退 | 检查模拟器和 iOS 运行时是否装好 |
+| ⑤ 加载 JS | 红屏、`Unable to load script`、找不到原生模块 | 看 Metro 有没有在跑、原生依赖有没有链接 |
 
-## 4. 坑一：打开了 `.xcodeproj` 而不是 `.xcworkspace`
+## 几个高频的坑
 
-**现象**：在 Xcode 里编译，报一大堆 `No such module 'React'` 或者找不到某个第三方库的头文件。
+### 打开的是 `.xcodeproj`
 
-**原因**：CocoaPods 安装后，你的 App 工程和 Pods 工程需要通过 `.xcworkspace` 一起加载。直接打开 `.xcodeproj`，Xcode 只看到了你的 App，看不到依赖。
+编译时报一堆 `No such module 'React'`，或者找不到某个第三方库的头文件。
 
-**修复**：
+CocoaPods 装完之后，你的 App 和 Pods 需要从 `.xcworkspace` 一起加载。直接开 `.xcodeproj`，Xcode 只看见你的 App，看不见依赖。
 
 ```sh
 open ios/YourApp.xcworkspace   # 把 YourApp 换成实际的工程名
 ```
 
-## 5. 坑二：装了新的原生库，运行时报“找不到原生模块”
+### 装了原生库，却报「找不到原生模块」
 
-**现象**：安装了一个带原生代码的库（比如相机、存储、地图），JS 里一调用就红屏，提示类似 `TurboModuleRegistry.getEnforcing(...): 'Xxx' could not be found` 或 `Native module cannot be null`。
+比如装了相机、存储、地图这类带原生代码的库，JS 一调用就红屏。提示类似 `TurboModuleRegistry.getEnforcing(...): 'Xxx' could not be found` 或 `Native module cannot be null`。
 
-**原因**：原生库需要经过第 ② 步安装、第 ③ 步编译进 App。只安装 npm 包、然后在 Metro 里刷新 JS，App 里根本没有这段原生代码。
-
-**修复**：
+只装 npm 包、再在 Metro 里刷新 JS 是不够的。那段原生代码要经过 `pod install` 和编译，才进得了 App。
 
 ```sh
 cd ios
@@ -83,62 +79,60 @@ cd ..
 npx react-native run-ios  # 重新编译原生工程，而不仅仅是刷新 JS
 ```
 
-**怎么避免再犯**：记住一个判断标准——**改了 JS 代码，刷新就行；改了原生依赖（新增、升级、删除带原生代码的库），必须重新 `pod install` 并重新编译**。
+记住判断标准：**只改 JS，刷新就行；动了原生依赖（新增、升级、删除带原生代码的库），就要重新 `pod install` 并重新编译。**
 
-## 6. 坑三：CocoaPods 版本不一致，`pod install` 报各种奇怪的错
+### CocoaPods 版本不一致
 
-**现象**：同事那里 `pod install` 正常，你这里报错；或者 `Podfile.lock` 里的 CocoaPods 版本和你本机的不一样，每次安装都产生一堆无关的改动。
+同事那里 `pod install` 正常，你这里报错。或者 `Podfile.lock` 里的 CocoaPods 版本和本机不一样，每次装都多出一堆无关改动。
 
-**原因**：CocoaPods 是一个 Ruby 工具，全局安装的版本因人而异。React Native 的项目模板通常带有 `Gemfile`，用来锁定团队使用的 CocoaPods 版本。
-
-**修复**：使用 Bundler 安装和运行项目锁定的版本：
+CocoaPods 是个 Ruby 工具，全局装的版本因人而异。RN 模板一般带 `Gemfile`，就是用来锁团队版本的。
 
 ```sh
 bundle install
 cd ios && bundle exec pod install
 ```
 
-不要把“用 `sudo gem install cocoapods` 全局装一个最新版”当作万能解法。
+别把 `sudo gem install cocoapods` 全局装最新版当成万能解法。
 
-## 7. 坑四：红屏提示无法加载 JS，或者改了代码没生效
+### 红屏说加载不了 JS
 
-**现象**：App 启动后红屏，提示 `No bundle URL present` 或 `Unable to load script`；又或者 JS 改了，刷新后还是旧代码。
+提示 `No bundle URL present` 或 `Unable to load script`。也可能是 JS 改了，刷新后还是旧代码。
 
-**原因**：第 ⑤ 步出了问题：Metro 开发服务器没启动、8081 端口被其他进程占用，或者 Metro 的缓存里还是旧的转换结果。
-
-**修复**：
+这都在第 ⑤ 段：Metro 没起、8081 被占，或者 Metro 缓存里还是旧的转换结果。
 
 ```sh
 lsof -i :8081                    # 看看端口是不是被别的进程占了
 npx react-native start --reset-cache   # 清空 Metro 缓存后重新启动
 ```
 
-## 8. 坑五：没有可用的模拟器
+### 没有可用的模拟器
 
-**现象**：`run-ios` 报找不到指定的模拟器，或者 Xcode 的设备列表里是空的。
+`run-ios` 报找不到指定的模拟器，或者 Xcode 设备列表是空的。
 
-**原因**：升级 Xcode 后，对应版本的 iOS 运行时（Simulator Runtime）需要单独下载；或者命令里指定的设备名在本机不存在。
+常见原因是升级 Xcode 后，对应版本的 iOS 运行时（Simulator Runtime）要单独下载。也可能是命令里的设备名本机没有。
 
-**修复**：在 Xcode 的设置（Settings → Components/Platforms）里安装需要的 iOS 运行时，然后用 `xcrun simctl list devices available` 确认设备名，再用 `--simulator "iPhone 16"` 这样的参数指定。
+去 Xcode 的 Settings → Components/Platforms 装运行时。用 `xcrun simctl list devices available` 确认设备名，再用 `--simulator "iPhone 16"` 指定。
 
-## 9. 清理缓存：由轻到重，一步一验证
+## 确实要清缓存，就由轻到重
 
-确实需要清缓存时，按下面的顺序来，**每做一步就重新试一次**，不要一口气全做完。这样既省时间，也能知道到底是哪一步解决了问题：
+清缓存不是第一步。它只是把可疑的中间产物换掉，本身不告诉你原因。
 
-| 顺序 | 操作 | 清理的是什么 |
-| --- | --- | --- |
-| 1 | `npx react-native start --reset-cache` | Metro 的 JS 转换缓存 |
-| 2 | `cd ios && bundle exec pod install` | 让原生依赖和 `Podfile.lock` 保持一致 |
-| 3 | Xcode → Product → Clean Build Folder | 当前工程的编译产物 |
-| 4 | 删除 `~/Library/Developer/Xcode/DerivedData` 下对应的项目目录 | Xcode 的全部中间产物 |
-| 5 | 删除 `node_modules` 后按锁文件重新安装 | JS 依赖 |
-| 6 | `pod deintegrate` 后重新 `pod install` | 原生依赖的集成状态（会修改工程文件，先和团队确认） |
+确实要清的时候，按下面的顺序来。每做一步就重新试一次，别一口气全做完。这样省时间，也能知道是哪一步救回来的。
 
-越往下的操作越耗时，影响也越大。第 6 步会改动 iOS 工程的集成配置，不应作为遇到错误就执行的通用命令。
+1. `npx react-native start --reset-cache`：清 Metro 的 JS 转换缓存。
+2. `cd ios && bundle exec pod install`：让原生依赖和 `Podfile.lock` 对齐。
+3. Xcode → Product → Clean Build Folder：清当前工程的编译产物。
+4. 删 `~/Library/Developer/Xcode/DerivedData` 下对应项目目录：清 Xcode 中间产物。
+5. 删 `node_modules` 后按锁文件重装：重装 JS 依赖。
+6. `pod deintegrate` 后重新 `pod install`：重置原生依赖的集成状态，会改工程文件，先和团队确认。
 
-## 10. 留一份排查记录
+越往下越耗时，影响也越大。第 6 步不该当成遇到报错就执行的通用命令。
 
-每次环境问题解决后，花两分钟记下来，下次（或者同事）遇到时能省下几个小时：
+## 每次都留一份记录
+
+解决之后花两分钟记下来。下次自己或者同事再遇到同一个报错，能省几个小时。
+
+记录里最值钱的是「第一条错误」的原文和定位到的那一层。命令和步骤只是过程，这两样才是别人能直接对照的东西。
 
 ```text
 时间：
@@ -150,18 +144,8 @@ npx react-native start --reset-cache   # 清空 Metro 缓存后重新启动
 解决方法：
 ```
 
-## 检查清单
+## 想接着看
 
-- [ ] 本机的 Node、Xcode、CocoaPods 版本符合项目约定
-- [ ] 找到了第一条真正的错误，而不是最后一行总结
-- [ ] 用 `.xcworkspace` 打开工程
-- [ ] 原生依赖变化后执行了 `pod install` 并重新编译
-- [ ] 使用 Bundler 锁定的 CocoaPods 版本
-- [ ] 清理缓存由轻到重、逐步验证
-- [ ] 解决后留下了排查记录
-
-## 延伸阅读
-
-- [前端调试技巧](/web/frontend/debugging)：“缩小范围”的通用排查方法
+- [前端调试技巧](/web/frontend/debugging)：「缩小范围」的通用排查方法
 - [环境与配置管理](/engineering/environment)：统一团队的开发环境
-- [浏览器兼容性](/web/frontend/compatibility)：另一类“我这里好好的”问题
+- [浏览器兼容性](/web/frontend/compatibility)：另一类「我这里好好的」问题
